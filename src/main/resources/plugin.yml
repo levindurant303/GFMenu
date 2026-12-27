@@ -1,5 +1,5 @@
 name: GFMenu
-version: R1.3.0
+version: R1.4.0
 main: gofd.gFMenu.GFMenu
 api-version: "1.21"
 authors: [GOFD]
@@ -8,7 +8,7 @@ description: Menu system with TrMenu and DeluxeMenus compatible formats.
 commands:
   gfmenu:
     description: Manage GFMenu menus
-    usage: /gfmenu [open|info|list|reload|edit|close|checkin|update|backup|validate]
+    usage: /gfmenu [open|info|list|reload|edit|close|checkin|update|backup|validate|search|stats]
     aliases: [gfm]
     permission: gfmenu.use
 

@@ -2,6 +2,7 @@ package gofd.gFMenu.commands;
 
 import gofd.gFMenu.GFMenu;
 import gofd.gFMenu.menu.LayoutMenuItem;
+import gofd.gFMenu.menu.MenuSearch;
 import gofd.gFMenu.menu.MenuManager;
 import gofd.gFMenu.menu.editor.MenuEditor;
 import org.bukkit.command.Command;
@@ -15,6 +16,8 @@ import java.util.List;
 import java.util.Locale;
 
 public final class MenuCommand implements CommandExecutor, TabCompleter {
+
+    private static final int MAX_SEARCH_RESULTS = 20;
 
     private final GFMenu plugin;
     private final MenuManager menuManager;
@@ -46,6 +49,8 @@ public final class MenuCommand implements CommandExecutor, TabCompleter {
             case "update" -> update(sender, args);
             case "backup" -> backup(sender, args);
             case "validate" -> validate(sender, args);
+            case "search" -> search(sender, args);
+            case "stats" -> stats(sender);
             case "edit" -> edit(sender, args);
             default -> {
                 if (sender instanceof Player player) {
@@ -240,6 +245,57 @@ public final class MenuCommand implements CommandExecutor, TabCompleter {
                 String.join("&7, &f", menuManager.getAllMenuData().keySet()));
     }
 
+    private void search(CommandSender sender, String[] args) {
+        if (!sender.hasPermission("gfmenu.info") && !sender.hasPermission("gfmenu.admin")) {
+            sendKey(sender, "command.admin_no_permission");
+            return;
+        }
+        if (args.length < 2) {
+            sendKey(sender, "command.search_usage");
+            return;
+        }
+        String keyword = join(args, 1);
+        List<MenuSearch.Match> matches = MenuSearch.search(menuManager.getAllMenuData(), keyword);
+        if (matches.isEmpty()) {
+            sendKey(sender, "command.search_none", keyword);
+            return;
+        }
+        sendKey(sender, "command.search_header", keyword, matches.size());
+        int limit = Math.min(matches.size(), MAX_SEARCH_RESULTS);
+        for (int index = 0; index < limit; index++) {
+            MenuSearch.Match match = matches.get(index);
+            sendKey(sender, "command.search_result", match.menuName(), match.slot(),
+                    MenuSearch.displayName(match.item()));
+        }
+        if (matches.size() > limit) {
+            sendKey(sender, "command.search_more", matches.size() - limit);
+        }
+    }
+
+    private void stats(CommandSender sender) {
+        if (!requireAdmin(sender)) {
+            return;
+        }
+        var menus = menuManager.getAllMenuData();
+        int items = 0;
+        int slots = 0;
+        int actions = 0;
+        for (var menu : menus.values()) {
+            items += menu.getItemCount();
+            for (LayoutMenuItem item : menu.getItems().values()) {
+                slots += menu.getPositionsForIcon(item.getIconChar()).size();
+                for (List<String> group : item.getActions().values()) {
+                    actions += group.size();
+                }
+            }
+        }
+        sendKey(sender, "command.stats_header");
+        sendKey(sender, "command.stats_menus", menus.size());
+        sendKey(sender, "command.stats_items", items);
+        sendKey(sender, "command.stats_slots", slots);
+        sendKey(sender, "command.stats_actions", actions);
+    }
+
     private void debug(CommandSender sender) {
         if (!requireAdmin(sender)) {
             return;
@@ -412,6 +468,8 @@ public final class MenuCommand implements CommandExecutor, TabCompleter {
         sendKey(sender, "command.help_update");
         sendKey(sender, "command.help_backup");
         sendKey(sender, "command.help_validate");
+        sendKey(sender, "command.help_search");
+        sendKey(sender, "command.help_stats");
     }
 
     private void sendEditHelp(CommandSender sender) {
@@ -483,7 +541,7 @@ public final class MenuCommand implements CommandExecutor, TabCompleter {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
             return filter(args[0], List.of("open", "close", "info", "list", "reload", "debug",
-                    "config", "lang", "checkin", "update", "backup", "validate", "edit"));
+                    "config", "lang", "checkin", "update", "backup", "validate", "search", "stats", "edit"));
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("checkin")) {
             return filter(args[1], List.of("claim", "status"));

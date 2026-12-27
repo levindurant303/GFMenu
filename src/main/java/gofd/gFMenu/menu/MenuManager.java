@@ -19,19 +19,28 @@ import java.nio.file.Files;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.BiConsumer;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 public final class MenuManager {
+
+    private static final AtomicInteger PARSE_THREAD_COUNTER = new AtomicInteger();
 
     private final GFMenu plugin;
     private final Map<String, LayoutMenuData> loadedMenus = new LinkedHashMap<>();
@@ -43,6 +52,7 @@ public final class MenuManager {
     /** Guards against overlapping asynchronous reloads. */
     private final AtomicBoolean asyncReloadInFlight = new AtomicBoolean();
     private final AtomicBoolean backupInFlight = new AtomicBoolean();
+    private int parseThreads;
     /** Notified on the main thread right before reloaded data is swapped in (used to close editor sessions). */
     private Runnable reloadListener;
     private File menusFolder;
@@ -84,13 +94,12 @@ public final class MenuManager {
             return;
         }
 
-        int loadedCount = 0;
-        for (File file : files) {
-            if (file.isFile() && loadMenu(file)) {
-                loadedCount++;
-            }
-        }
-        plugin.getLogger().info("Loaded " + loadedCount + " menu(s).");
+        ParsedReload parsed = parseMenusOffThread(snapshotMenuBytes(files));
+        loadedMenus.putAll(parsed.menus());
+        menuFiles.putAll(parsed.files());
+        menuFormats.putAll(parsed.formats());
+        parsed.menus().values().forEach(commandRegistry::registerMenuCommands);
+        plugin.getLogger().info("Loaded " + parsed.loadedCount() + " menu(s).");
     }
 
     public synchronized void reloadMenus() {
@@ -296,30 +305,80 @@ public final class MenuManager {
     }
 
     private ParsedReload parseMenusOffThread(Map<File, byte[]> snapshots) {
+        List<Map.Entry<File, byte[]>> entries = new ArrayList<>(snapshots.entrySet());
+        List<ParsedMenu> parsedMenus = new ArrayList<>(Collections.nCopies(entries.size(), null));
+        int threadCount = resolveParseThreadCount(entries.size());
+        if (threadCount <= 1) {
+            for (int index = 0; index < entries.size(); index++) {
+                Map.Entry<File, byte[]> entry = entries.get(index);
+                parsedMenus.set(index, parseMenuSnapshot(entry.getKey(), entry.getValue()));
+            }
+        } else {
+            ExecutorService executor = Executors.newFixedThreadPool(threadCount, runnable -> {
+                Thread thread = new Thread(runnable, "GFMenu-Parser-" + PARSE_THREAD_COUNTER.incrementAndGet());
+                thread.setDaemon(true);
+                return thread;
+            });
+            try {
+                List<Future<ParsedMenu>> futures = new ArrayList<>(entries.size());
+                for (Map.Entry<File, byte[]> entry : entries) {
+                    futures.add(executor.submit(() -> parseMenuSnapshot(entry.getKey(), entry.getValue())));
+                }
+                for (int index = 0; index < futures.size(); index++) {
+                    try {
+                        parsedMenus.set(index, futures.get(index).get());
+                    } catch (InterruptedException exception) {
+                        Thread.currentThread().interrupt();
+                    } catch (ExecutionException exception) {
+                        plugin.getLogger().severe("Menu parsing task failed: " + exception.getMessage());
+                    }
+                }
+            } finally {
+                executor.shutdownNow();
+            }
+        }
+
         Map<String, LayoutMenuData> menus = new LinkedHashMap<>();
         Map<String, File> filesByName = new LinkedHashMap<>();
         Map<String, MenuFormat> formats = new LinkedHashMap<>();
         int loadedCount = 0;
-        for (Map.Entry<File, byte[]> entry : snapshots.entrySet()) {
-            File file = entry.getKey();
-            try {
-                YamlConfiguration config = YamlConfiguration.loadConfiguration(
-                        new InputStreamReader(new ByteArrayInputStream(entry.getValue()), StandardCharsets.UTF_8));
-                ParsedMenu parsedMenu = parseMenu(file, config);
-                LayoutMenuData previous = menus.get(parsedMenu.key());
-                if (previous != null) {
-                    plugin.getLogger().warning("Menu name collision after case normalization: "
-                            + file.getName() + " replaces " + previous.getName());
-                }
-                menus.put(parsedMenu.key(), parsedMenu.menu());
-                filesByName.put(parsedMenu.key(), parsedMenu.file());
-                formats.put(parsedMenu.key(), parsedMenu.format());
-                loadedCount++;
-            } catch (Exception exception) {
-                plugin.getLogger().severe("Failed to load menu " + file.getName() + ": " + exception.getMessage());
+        for (ParsedMenu parsedMenu : parsedMenus) {
+            if (parsedMenu == null) {
+                continue;
             }
+            LayoutMenuData previous = menus.get(parsedMenu.key());
+            if (previous != null) {
+                plugin.getLogger().warning("Menu name collision after case normalization: "
+                        + parsedMenu.file().getName() + " replaces " + previous.getName());
+            }
+            menus.put(parsedMenu.key(), parsedMenu.menu());
+            filesByName.put(parsedMenu.key(), parsedMenu.file());
+            formats.put(parsedMenu.key(), parsedMenu.format());
+            loadedCount++;
         }
         return new ParsedReload(menus, filesByName, formats, loadedCount);
+    }
+
+    private ParsedMenu parseMenuSnapshot(File file, byte[] bytes) {
+        try {
+            YamlConfiguration config = YamlConfiguration.loadConfiguration(
+                    new InputStreamReader(new ByteArrayInputStream(bytes), StandardCharsets.UTF_8));
+            return parseMenu(file, config);
+        } catch (Exception exception) {
+            plugin.getLogger().severe("Failed to load menu " + file.getName() + ": " + exception.getMessage());
+            return null;
+        }
+    }
+
+    private int resolveParseThreadCount(int fileCount) {
+        if (fileCount <= 1) {
+            return 1;
+        }
+        int requested = parseThreads;
+        if (requested <= 0) {
+            requested = Math.min(Runtime.getRuntime().availableProcessors(), 8);
+        }
+        return Math.max(1, Math.min(requested, fileCount));
     }
 
     private synchronized void installReload(ParsedReload parsed) {
@@ -338,10 +397,14 @@ public final class MenuManager {
     }
 
     private static File[] listMenuFiles(File folder) {
-        return folder.listFiles((directory, name) -> {
+        File[] files = folder.listFiles((directory, name) -> {
             String lowercase = name.toLowerCase(Locale.ROOT);
             return lowercase.endsWith(".yml") || lowercase.endsWith(".yaml");
         });
+        if (files != null) {
+            Arrays.sort(files, Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
+        }
+        return files;
     }
 
     public synchronized void unloadAllMenus() {
@@ -477,6 +540,7 @@ public final class MenuManager {
         menusFolder = new File(plugin.getDataFolder(), configuredDirectory == null || configuredDirectory.isBlank()
                 ? "menus"
                 : configuredDirectory);
+        parseThreads = Math.max(0, plugin.getConfig().getInt("performance.parse-threads", 0));
     }
 
     public String getGlobalConfigStatus() {

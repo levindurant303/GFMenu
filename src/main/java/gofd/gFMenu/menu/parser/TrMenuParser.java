@@ -34,13 +34,15 @@ public final class TrMenuParser implements MenuParser {
     @Override
     public LayoutMenuData parse(String menuName, YamlConfiguration config) {
         LayoutMenuData menu = new LayoutMenuData(menuName);
-        menu.setTitle(config.getString("Title", config.getString("title", "Menu")));
+        menu.setTitle(stringValue(find(config, "Title", "title"), "Menu"));
 
-        List<String> layout = config.getStringList(config.contains("layout") ? "layout" : "Layout");
+        List<String> layout = stringList(find(config, "layout", "Layout"));
         menu.setRawLayout(layout);
-        boolean centerEnabled = config.getBoolean("Settings.center", defaultCenterEnabled);
+        ConfigurationSection settings = findSection(config, "Settings");
+        boolean centerEnabled = boolValue(find(settings, "center"), defaultCenterEnabled);
         menu.setCenterEnabled(centerEnabled);
-        ConfigurationSection icons = config.getConfigurationSection("Icons");
+
+        ConfigurationSection icons = findSection(config, "Icons");
         Map<Character, List<Integer>> positions = new LinkedHashMap<>(
                 TrMenuLayoutParser.parseLayoutPositions(layout, centerEnabled));
         if (icons != null) {
@@ -49,10 +51,13 @@ public final class TrMenuParser implements MenuParser {
                     continue;
                 }
                 ConfigurationSection iconConfig = icons.getConfigurationSection(iconKey);
-                if (iconConfig == null || !iconConfig.contains("slots")) {
+                if (iconConfig == null) {
                     continue;
                 }
-                List<Integer> explicitSlots = parseSlots(iconConfig.get("slots"));
+                List<Integer> explicitSlots = parseSlots(find(iconConfig, "slots"));
+                if (explicitSlots.isEmpty()) {
+                    explicitSlots = parseSlots(find(iconConfig, "slot"));
+                }
                 if (!explicitSlots.isEmpty()) {
                     positions.put(iconKey.charAt(0), explicitSlots);
                 }
@@ -66,10 +71,12 @@ public final class TrMenuParser implements MenuParser {
         if (icons != null) {
             parseIcons(menu, icons);
         }
-        menu.setCommands(config.getStringList("Bindings.Commands"));
-        menu.setPermission(config.getString("Settings.permission"));
-        menu.setOpenEvents(config.getStringList("Events.Open"));
-        menu.setCloseEvents(config.getStringList("Events.Close"));
+        ConfigurationSection bindings = findSection(config, "Bindings");
+        menu.setCommands(stringList(find(bindings, "Commands")));
+        menu.setPermission(stringValue(find(settings, "permission"), null));
+        ConfigurationSection events = findSection(config, "Events");
+        menu.setOpenEvents(stringList(find(events, "Open")));
+        menu.setCloseEvents(stringList(find(events, "Close")));
         return menu;
     }
 
@@ -93,11 +100,11 @@ public final class TrMenuParser implements MenuParser {
 
     private static List<Integer> parseSlots(Object configured) {
         Set<Integer> slots = new LinkedHashSet<>();
-        collectSlots(configured, slots, true);
+        collectSlots(configured, slots);
         return List.copyOf(slots);
     }
 
-    private static void collectSlots(Object configured, Set<Integer> slots, boolean allowNested) {
+    private static void collectSlots(Object configured, Set<Integer> slots) {
         if (configured instanceof Number number) {
             addSlot(number.intValue(), slots);
             return;
@@ -128,14 +135,7 @@ public final class TrMenuParser implements MenuParser {
         }
         if (configured instanceof List<?> values) {
             for (Object value : values) {
-                if (value instanceof List<?> nested) {
-                    if (allowNested) {
-                        collectSlots(nested, slots, false);
-                        break;
-                    }
-                } else {
-                    collectSlots(value, slots, false);
-                }
+                collectSlots(value, slots);
             }
         }
     }
@@ -152,18 +152,21 @@ public final class TrMenuParser implements MenuParser {
         item.setSlot(slot);
         item.setSourceKey("Icons." + iconChar);
 
-        ConfigurationSection display = config.getConfigurationSection("display");
-        if (display == null) {
-            display = config;
-        }
-        item.setMaterial(display.getString("material", "STONE"));
-        item.setName(display.getString("name", display.getString("display_name", "")));
-        item.setLore(display.getStringList("lore"));
-        item.setAmount(display.getInt("amount", 1));
-        item.setGlowing(display.getBoolean("glow", config.getBoolean("glow", false)));
-        item.setSkullOwner(display.getString("skull_owner", config.getString("skull_owner")));
+        ConfigurationSection display = findSection(config, "display");
+        item.setMaterial(stringValue(firstNonNull(
+                find(display, "material"), find(config, "material")), "STONE"));
+        item.setName(stringValue(firstNonNull(
+                find(display, "name", "display_name"), find(config, "name", "display_name")), ""));
+        item.setLore(stringList(firstNonNull(
+                find(display, "lore"), find(config, "lore"))));
+        item.setAmount(intValue(firstNonNull(
+                find(display, "amount"), find(config, "amount")), 1));
+        item.setGlowing(boolValue(firstNonNull(
+                find(display, "glow", "shiny"), find(config, "glow", "shiny")), false));
+        item.setSkullOwner(stringValue(firstNonNull(
+                find(display, "skull_owner", "skullowner"), find(config, "skull_owner", "skullowner")), null));
 
-        Object actions = config.get("actions");
+        Object actions = find(config, "actions");
         if (actions instanceof List<?>) {
             item.setActions("all", parseActionValues(actions));
         } else if (actions instanceof ConfigurationSection actionSection) {
@@ -184,11 +187,23 @@ public final class TrMenuParser implements MenuParser {
             for (Object value : values) {
                 actions.addAll(parseActionValues(value));
             }
-        } else {
+        } else if (configured instanceof ConfigurationSection || configured instanceof Map<?, ?>) {
             Map<String, Object> values = sectionValues(configured);
-            Object catchers = values.get("catcher");
+            Object catchers = valueIgnoreCase(values, "catcher");
             if (catchers != null) {
                 actions.addAll(parseCatchers(catchers));
+            }
+            // TrMenu action groups can wrap actions in a map. Kether conditions are not
+            // evaluated, so a group that declares a condition is left untouched (skipped)
+            // instead of being executed unconditionally.
+            if (valueIgnoreCase(values, "condition") == null) {
+                Object nested = valueIgnoreCase(values, "actions");
+                if (nested == null) {
+                    nested = valueIgnoreCase(values, "action");
+                }
+                if (nested != null) {
+                    actions.addAll(parseActionValues(nested));
+                }
             }
         }
         return actions;
@@ -250,5 +265,98 @@ public final class TrMenuParser implements MenuParser {
         Map<String, Object> values = new LinkedHashMap<>();
         source.forEach((key, value) -> values.put(String.valueOf(key), value));
         return values;
+    }
+
+    private static Object find(ConfigurationSection root, String... names) {
+        if (root == null) {
+            return null;
+        }
+        for (String name : names) {
+            if (root.contains(name)) {
+                return root.get(name);
+            }
+        }
+        for (String key : root.getKeys(false)) {
+            for (String name : names) {
+                if (key.equalsIgnoreCase(name)) {
+                    return root.get(key);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static ConfigurationSection findSection(ConfigurationSection root, String... names) {
+        Object value = find(root, names);
+        return value instanceof ConfigurationSection section ? section : null;
+    }
+
+    private static String stringValue(Object value, String fallback) {
+        if (value == null) {
+            return fallback;
+        }
+        String text = String.valueOf(value);
+        return text.isBlank() ? fallback : text;
+    }
+
+    private static List<String> stringList(Object value) {
+        if (value instanceof List<?> values) {
+            List<String> result = new ArrayList<>(values.size());
+            for (Object item : values) {
+                if (item != null) {
+                    result.add(String.valueOf(item));
+                }
+            }
+            return result;
+        }
+        if (value instanceof String text && !text.isBlank()) {
+            return List.of(text);
+        }
+        return List.of();
+    }
+
+    private static int intValue(Object value, int fallback) {
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (value instanceof String text) {
+            try {
+                return Integer.parseInt(text.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return fallback;
+    }
+
+    private static boolean boolValue(Object value, boolean fallback) {
+        if (value instanceof Boolean flag) {
+            return flag;
+        }
+        if (value instanceof String text) {
+            String normalized = text.trim().toLowerCase(java.util.Locale.ROOT);
+            if (normalized.equals("true") || normalized.equals("yes") || normalized.equals("on") || normalized.equals("1")) {
+                return true;
+            }
+            if (normalized.equals("false") || normalized.equals("no") || normalized.equals("off") || normalized.equals("0")) {
+                return false;
+            }
+        }
+        if (value instanceof Number number) {
+            return number.intValue() != 0;
+        }
+        return fallback;
+    }
+
+    private static Object firstNonNull(Object first, Object second) {
+        return first != null ? first : second;
+    }
+
+    private static Object valueIgnoreCase(Map<String, Object> values, String key) {
+        for (Map.Entry<String, Object> entry : values.entrySet()) {
+            if (entry.getKey().equalsIgnoreCase(key)) {
+                return entry.getValue();
+            }
+        }
+        return null;
     }
 }

@@ -148,6 +148,10 @@ public final class LayoutMenuItem {
         return switch (normalized) {
             case "left_shift", "shiftleft" -> "shift_left";
             case "right_shift", "shiftright" -> "shift_right";
+            case "any" -> "all";
+            case "double" -> "double_click";
+            case "drop_key", "dropkey" -> "drop";
+            case "middle_click" -> "middle";
             case "ctrl_drop" -> "control_drop";
             case "offhand" -> "swap_offhand";
             case "doubleclick" -> "double_click";

@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TrMenuCompatibilityTest {
 
@@ -133,5 +134,71 @@ class TrMenuCompatibilityTest {
         LayoutMenuItem item = new TrMenuParser().parse("catcher", config).getItemAtSlot(0);
 
         assertEquals(List.of("catcher:input|type=CHAT|start=message: enter"), item.getActions("left"));
+    }
+
+    @Test
+    void caseInsensitiveSectionsNestedSlotsAndShinyAreSupported() {
+        YamlConfiguration config = YamlConfiguration.loadConfiguration(new StringReader("""
+                layout:
+                  - "A"
+                icons:
+                  A:
+                    slots:
+                      - 10
+                      - [12, "13-14"]
+                    display:
+                      material: DIAMOND
+                      name: "&bHi"
+                      lore:
+                        - "line"
+                      shiny: true
+                settings:
+                  center: false
+                Events:
+                  Open:
+                    - "tell: hi"
+                Bindings:
+                  Commands:
+                    - "menu"
+                """));
+
+        LayoutMenuData menu = new TrMenuParser().parse("compat", config);
+        LayoutMenuItem item = menu.getItemAtSlot(10);
+
+        assertNotNull(item);
+        assertEquals(List.of(10, 12, 13, 14), menu.getPositionsForIcon('A'));
+        assertEquals("&bHi", item.getName());
+        assertEquals("DIAMOND", item.getMaterial());
+        assertEquals(List.of("line"), item.getLore());
+        assertTrue(item.isGlowing());
+        assertEquals(List.of("menu"), menu.getCommands());
+        assertEquals(List.of("tell: hi"), menu.getOpenEvents());
+        assertEquals(18, menu.getInventorySize());
+    }
+
+    @Test
+    void topLevelIconFieldsAreUsedWhenDisplayIsMissing() {
+        YamlConfiguration config = YamlConfiguration.loadConfiguration(new StringReader("""
+                Layout:
+                  - "A"
+                Icons:
+                  A:
+                    slot: 4
+                    material: GOLD_INGOT
+                    name: "Top"
+                    lore: ["L"]
+                    amount: 3
+                    glow: true
+                """));
+
+        LayoutMenuData menu = new TrMenuParser().parse("flat", config);
+        LayoutMenuItem item = menu.getItemAtSlot(4);
+
+        assertNotNull(item);
+        assertEquals("GOLD_INGOT", item.getMaterial());
+        assertEquals("Top", item.getName());
+        assertEquals(List.of("L"), item.getLore());
+        assertEquals(3, item.getAmount());
+        assertTrue(item.isGlowing());
     }
 }

@@ -206,7 +206,11 @@ public final class MenuEditor implements Listener {
                         || !player.isOnline()) {
                     return;
                 }
-                applyBookField(itemSession, session.field(), pages);
+                try {
+                    applyBookField(itemSession, session.field(), pages);
+                } catch (IllegalArgumentException exception) {
+                    player.sendMessage(LayoutMenuItem.colorize(exception.getMessage()));
+                }
                 openItemPanelInventory(player, itemSession);
             } finally {
                 transitioningInventoryViews.remove(playerId);
@@ -448,6 +452,14 @@ public final class MenuEditor implements Listener {
                 message("editor.panel.middle"), message("editor.panel.middle_lore")));
         inventory.setItem(BookField.DROP.panelSlot(), panelItem(Material.WRITABLE_BOOK,
                 message("editor.panel.drop"), message("editor.panel.drop_lore")));
+        inventory.setItem(BookField.MATERIAL.panelSlot(), panelItem(Material.WRITABLE_BOOK,
+                message("editor.panel.material"), message("editor.panel.material_lore")));
+        inventory.setItem(BookField.AMOUNT.panelSlot(), panelItem(Material.WRITABLE_BOOK,
+                message("editor.panel.amount"), message("editor.panel.amount_lore")));
+        inventory.setItem(BookField.GLOW.panelSlot(), panelItem(Material.WRITABLE_BOOK,
+                message("editor.panel.glow"), message("editor.panel.glow_lore")));
+        inventory.setItem(BookField.SKULL_OWNER.panelSlot(), panelItem(Material.WRITABLE_BOOK,
+                message("editor.panel.skull"), message("editor.panel.skull_lore")));
         inventory.setItem(BookField.SAVE_SLOT, panelItem(Material.EMERALD_BLOCK,
                 message("editor.panel.save"), message("editor.panel.save_lore")));
         openInventory(player, inventory);
@@ -585,6 +597,10 @@ public final class MenuEditor implements Listener {
         String content = switch (field) {
             case NAME -> fields.name;
             case LORE -> String.join("\n", fields.lore);
+            case MATERIAL -> fields.material;
+            case AMOUNT -> Integer.toString(fields.amount);
+            case GLOW -> Boolean.toString(fields.glowing);
+            case SKULL_OWNER -> fields.skullOwner == null ? "" : fields.skullOwner;
             case LEFT, RIGHT, ALL, SHIFT_LEFT, SHIFT_RIGHT, MIDDLE, DROP -> String.join("\n", fields.actions
                     .getOrDefault(field.actionType(), List.of()).stream()
                     .map(this::toEditableAction).toList());
@@ -614,6 +630,39 @@ public final class MenuEditor implements Listener {
             case LORE -> {
                 session.fields().lore.clear();
                 session.fields().lore.addAll(lines);
+            }
+            case MATERIAL -> {
+                String value = String.join(" ", lines).trim();
+                if (value.isEmpty()) {
+                    throw new IllegalArgumentException(message("editor.error.material_required"));
+                }
+                session.fields().material = value;
+            }
+            case AMOUNT -> {
+                String value = String.join(" ", lines).trim();
+                try {
+                    int amount = Integer.parseInt(value);
+                    if (amount < 1 || amount > 64) {
+                        throw new IllegalArgumentException(message("editor.error.amount_range", 64));
+                    }
+                    session.fields().amount = amount;
+                } catch (NumberFormatException exception) {
+                    throw new IllegalArgumentException(message("editor.error.amount_number"));
+                }
+            }
+            case GLOW -> {
+                String value = String.join(" ", lines).trim().toLowerCase(Locale.ROOT);
+                if (value.equals("true") || value.equals("yes") || value.equals("on") || value.equals("1")) {
+                    session.fields().glowing = true;
+                } else if (value.equals("false") || value.equals("no") || value.equals("off") || value.equals("0")) {
+                    session.fields().glowing = false;
+                } else {
+                    throw new IllegalArgumentException(message("editor.error.glow_boolean"));
+                }
+            }
+            case SKULL_OWNER -> {
+                String value = String.join(" ", lines).trim();
+                session.fields().skullOwner = value.isEmpty() ? null : value;
             }
             case LEFT, RIGHT, ALL, SHIFT_LEFT, SHIFT_RIGHT, MIDDLE, DROP -> {
                 session.fields().actions.put(field.actionType(), lines.stream()
@@ -694,6 +743,7 @@ public final class MenuEditor implements Listener {
                 || lower.startsWith("op:")
                 || lower.startsWith("tell:")
                 || lower.startsWith("message:")
+                || lower.startsWith("broadcast:")
                 || lower.startsWith("chat:")
                 || lower.startsWith("menu:")
                 || lower.startsWith("open:")
@@ -1050,7 +1100,11 @@ public final class MenuEditor implements Listener {
         SHIFT_LEFT(15, "shift_left", "editor.book.shift_left_title"),
         SHIFT_RIGHT(16, "shift_right", "editor.book.shift_right_title"),
         MIDDLE(17, "middle", "editor.book.middle_title"),
-        DROP(18, "drop", "editor.book.drop_title");
+        DROP(18, "drop", "editor.book.drop_title"),
+        MATERIAL(19, null, "editor.book.material_title"),
+        AMOUNT(20, null, "editor.book.amount_title"),
+        GLOW(21, null, "editor.book.glow_title"),
+        SKULL_OWNER(23, null, "editor.book.skull_title");
 
         private static final int SAVE_SLOT = 22;
 

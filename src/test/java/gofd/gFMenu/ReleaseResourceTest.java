@@ -15,7 +15,7 @@ class ReleaseResourceTest {
     @Test
     void releaseMetadataAndNewAdminMessagesAreBundled() {
         YamlConfiguration plugin = read("plugin.yml");
-        assertEquals("R1.3.0", plugin.getString("version"));
+        assertEquals("R1.4.0", plugin.getString("version"));
 
         for (String language : new String[]{"zh_CN", "en_US"}) {
             YamlConfiguration messages = read("languages/" + language + ".yml");
@@ -23,6 +23,10 @@ class ReleaseResourceTest {
             assertNotNull(messages.getString("command.validate_ok"));
             assertNotNull(messages.getString("editor.book.shift_left_title"));
             assertNotNull(messages.getString("editor.panel.drop_lore"));
+            assertNotNull(messages.getString("command.search_header"));
+            assertNotNull(messages.getString("command.stats_menus"));
+            assertNotNull(messages.getString("editor.panel.material"));
+            assertNotNull(messages.getString("editor.book.skull_title"));
         }
     }
 

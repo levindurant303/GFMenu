@@ -190,6 +190,10 @@ public final class ActionEngine {
                     int separator = trimmed.indexOf(':');
                     player.sendMessage(LayoutMenuItem.colorize(trimmed.substring(separator + 1).trim()));
                 }
+                case "broadcast" -> {
+                    int separator = trimmed.indexOf(':');
+                    Bukkit.broadcastMessage(LayoutMenuItem.colorize(trimmed.substring(separator + 1).trim()));
+                }
                 case "chat" -> player.chat(trimmed.substring(5).trim());
                 case "menu", "open" -> menuManager.openMenu(player, trimmed.substring(5).trim());
                 case "sound" -> playSound(player, trimmed.substring(6).trim());
@@ -275,6 +279,8 @@ public final class ActionEngine {
             return value;
         }
         String result = value.replace("%player%", player.getName())
+                .replace("%player_name%", player.getName())
+                .replace("%player_displayname%", player.getDisplayName())
                 .replace("%uuid%", player.getUniqueId().toString())
                 .replace("%player_uuid%", player.getUniqueId().toString())
                 .replace("%world%", player.getWorld().getName())
@@ -372,6 +378,7 @@ public final class ActionEngine {
             case "console", "op" -> "console: " + value;
             case "message" -> "message: " + value;
             case "tell" -> "tell: " + value;
+            case "broadcast" -> "broadcast: " + value;
             case "chat" -> "chat: " + value;
             case "open", "menu" -> "menu: " + value;
             case "sound" -> "sound: " + value;

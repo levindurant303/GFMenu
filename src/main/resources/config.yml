@@ -7,3 +7,8 @@ layout:
   preserve-spaces: true
   enable-reports: false
 update-check: true
+
+# Menu parsing uses a worker pool sized from the server's CPU cores.
+# 0 = automatic (up to 8 threads), 1 = sequential parsing.
+performance:
+  parse-threads: 0

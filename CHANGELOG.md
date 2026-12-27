@@ -1,5 +1,29 @@
 # Changelog
 
+## R1.4.0 - 2026-12-27
+
+### Added
+
+- Added `/gfmenu search <keyword>` to search item names, lore, materials, and actions across all loaded menus.
+- Added `/gfmenu stats` to print loaded menu, item, occupied slot, and action counts.
+- Added `broadcast:` action and `%player_name%` / `%player_displayname%` placeholders.
+- Added writable-book fields in the item editor for material, amount, glow, and skull owner.
+
+### Changed
+
+- Menu parsing now runs in a configurable worker pool sized from the server's CPU cores (`performance.parse-threads`, `0` = automatic, `1` = sequential) instead of one thread per reload.
+- Menu files are sorted by name before parsing so load order stays deterministic across threads.
+- TrMenu parsing now accepts case-insensitive section names, singular `slot`, nested slot lists, `shiny` as a `glow` alias, top-level icon fields, and unconditional action groups.
+- Action-group aliases such as `any`, `drop_key`, and `middle_click` now normalize consistently in the menu editor.
+
+### Fixed
+
+- Invalid book input in the editor now reports the error and reopens the item panel instead of leaving the player on a closed inventory.
+
+### Compatibility note
+
+- R1.4.0 still evaluates only static TrMenu menus. Kether conditions/scripts, JavaScript-driven slots, and conditional icon switching remain unsupported.
+
 ## R1.3.0 - 2026-11-14
 
 ### Added
